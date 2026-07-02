@@ -15,6 +15,7 @@ export type DiggingTrack = {
   durationSec: number | null;
   status: "captured" | "enriched";
   createdAt: string;
+  genreNames: string[];
   moodTags: string[];
   momentTags: string[];
   customTags: string[];

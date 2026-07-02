@@ -16,6 +16,7 @@ export default async function DiggingPage() {
       take: 18,
       include: {
         artists: { include: { artist: true } },
+        genres: { include: { genre: true } },
         label: true,
         links: true,
         tags: { include: { tag: true } },
@@ -55,6 +56,7 @@ export default async function DiggingPage() {
       durationSec: track.durationSec,
       status: track.status,
       createdAt: track.createdAt.toISOString(),
+      genreNames: track.genres.map((item) => item.genre.name),
       moodTags: track.tags
         .filter((item) => item.tag.category === "mood")
         .map((item) => item.tag.name),

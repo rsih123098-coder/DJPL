@@ -41,6 +41,30 @@ Open [http://localhost:3000](http://localhost:3000).
 
 Create a Spotify Developer app, then set `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` in `.env`. The app currently uses Spotify's Client Credentials Flow for public track metadata.
 
+## Supabase And Vercel
+
+For production, use Supabase Postgres as the database and Vercel as the Next.js host.
+
+Set these environment variables in Vercel:
+
+```bash
+DATABASE_URL="postgres://prisma.[PROJECT-REF]:[PRISMA-PASSWORD]@[REGION].pooler.supabase.com:6543/postgres?pgbouncer=true"
+DIRECT_URL="postgres://prisma.[PROJECT-REF]:[PRISMA-PASSWORD]@[REGION].pooler.supabase.com:5432/postgres"
+OPENAI_API_KEY=""
+SPOTIFY_CLIENT_ID=""
+SPOTIFY_CLIENT_SECRET=""
+APP_USER_ID="00000000-0000-0000-0000-000000000001"
+```
+
+`DATABASE_URL` is used by the app at runtime. `DIRECT_URL` is used by Prisma migrations. Before the first Vercel deploy, run migrations against Supabase:
+
+```bash
+npm run db:deploy
+npm run db:seed
+```
+
+The app uses Prisma directly, not the Supabase Data API. If this remains true, you can turn off the Data API in Supabase API settings for a smaller public surface.
+
 ## Notes
 
 - `.env` is intentionally ignored so API keys and secrets do not get committed.

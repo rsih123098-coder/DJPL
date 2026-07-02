@@ -33,6 +33,32 @@ function extractTrackId(url: string): string | null {
   return m ? m[1] : null;
 }
 
+async function fetchArtistGenres(token: string, artistIds: string[]) {
+  const ids = [...new Set(artistIds.filter(Boolean))].slice(0, 10);
+  if (ids.length === 0) return [];
+
+  const res = await fetch(
+    `https://api.spotify.com/v1/artists?ids=${ids.join(",")}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+  if (!res.ok) return [];
+
+  const data = (await res.json()) as {
+    artists?: { genres?: string[] }[];
+  };
+
+  return [
+    ...new Set(
+      (data.artists ?? [])
+        .flatMap((artist) => artist.genres ?? [])
+        .map((genre) => genre.trim())
+        .filter(Boolean),
+    ),
+  ].slice(0, 8);
+}
+
 export const spotifyProvider: MetadataProvider = {
   name: "spotify",
   match(url) {
@@ -50,14 +76,19 @@ export const spotifyProvider: MetadataProvider = {
     const t = (await res.json()) as {
       name: string;
       duration_ms: number;
-      artists: { name: string }[];
+      artists: { id: string; name: string }[];
       album: { name: string; images: { url: string }[] };
     };
+    const genreNames = await fetchArtistGenres(
+      token,
+      t.artists?.map((artist) => artist.id) ?? [],
+    );
     const meta: TrackMeta = {
       title: t.name,
       artist: t.artists?.map((a) => a.name).join(", "),
       artworkUrl: t.album?.images?.[0]?.url,
       label: t.album?.name, // 실제 레이블 아님, 앨범명 (참고용)
+      genreNames,
       durationSec: Math.round(t.duration_ms / 1000),
       platform: "spotify",
       sourceUrl: url,

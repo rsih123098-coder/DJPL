@@ -49,14 +49,28 @@ function splitCustomTags(value: string) {
     .map((tag) => tag.slice(0, 32));
 }
 
+function splitGenreNames(value: string) {
+  return value
+    .split(",")
+    .map((genre) => genre.trim())
+    .filter(Boolean)
+    .map((genre) => genre.slice(0, 64));
+}
+
 function mergeTags(current: string[], incoming: string[]) {
   return [...new Set([...current, ...incoming])].slice(0, 24);
+}
+
+function mergeGenres(current: string[], incoming: string[]) {
+  return [...new Set([...current, ...incoming])].slice(0, 12);
 }
 
 export function DiggingClient() {
   const router = useRouter();
   const [url, setUrl] = useState("");
   const [form, setForm] = useState({ ...EMPTY });
+  const [genreNames, setGenreNames] = useState<string[]>([]);
+  const [genreInput, setGenreInput] = useState("");
   const [moodTags, setMoodTags] = useState<string[]>([]);
   const [momentTags, setMomentTags] = useState<string[]>([]);
   const [customTags, setCustomTags] = useState<string[]>([]);
@@ -107,9 +121,19 @@ export function DiggingClient() {
     setCustomTagInput("");
   }
 
+  function addGenreNames() {
+    const next = splitGenreNames(genreInput);
+    if (next.length === 0) return;
+
+    setGenreNames((current) => mergeGenres(current, next));
+    setGenreInput("");
+  }
+
   function resetForm() {
     setUrl("");
     setForm({ ...EMPTY });
+    setGenreNames([]);
+    setGenreInput("");
     setMoodTags([]);
     setMomentTags([]);
     setCustomTags([]);
@@ -144,6 +168,9 @@ export function DiggingClient() {
         bpm: meta.bpm != null,
         key: meta.musicalKey != null,
       });
+      if (meta.genreNames?.length) {
+        setGenreNames((current) => mergeGenres(current, meta.genreNames ?? []));
+      }
       setExpanded(true);
     });
   }
@@ -159,6 +186,7 @@ export function DiggingClient() {
       reasonSaved: form.reasonSaved.trim() || undefined,
       feeling: form.feeling.trim() || undefined,
       imageMoment: form.imageMoment.trim() || undefined,
+      genreNames,
       moodTags,
       momentTags,
       customTags,
@@ -373,6 +401,17 @@ export function DiggingClient() {
             </section>
 
             <section className="grid gap-4">
+              <GenreGroup
+                selected={genreNames}
+                inputValue={genreInput}
+                onInputChange={setGenreInput}
+                onAdd={addGenreNames}
+                onRemove={(genre) =>
+                  setGenreNames((current) =>
+                    current.filter((item) => item !== genre),
+                  )
+                }
+              />
               <TagGroup
                 label="Mood"
                 options={MOOD_TAGS}
@@ -512,6 +551,69 @@ function TagGroup({
           );
         })}
       </div>
+    </div>
+  );
+}
+
+function GenreGroup({
+  selected,
+  inputValue,
+  onInputChange,
+  onAdd,
+  onRemove,
+}: {
+  selected: string[];
+  inputValue: string;
+  onInputChange: (value: string) => void;
+  onAdd: () => void;
+  onRemove: (genre: string) => void;
+}) {
+  return (
+    <div className="grid gap-2">
+      <div className="text-[11px] font-medium uppercase tracking-wide text-muted">
+        Genre
+      </div>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <input
+          value={inputValue}
+          onChange={(event) => onInputChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              onAdd();
+            }
+          }}
+          className="input"
+          placeholder="house, uk garage, amapiano"
+        />
+        <button
+          type="button"
+          onClick={onAdd}
+          className="flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-2 px-3 py-2 text-xs font-medium transition hover:bg-border"
+        >
+          <Plus size={14} />
+          추가
+        </button>
+      </div>
+      {selected.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {selected.map((genre) => (
+            <button
+              key={genre}
+              type="button"
+              onClick={() => onRemove(genre)}
+              className="inline-flex items-center gap-1 rounded-full border border-success/35 bg-success/10 px-2.5 py-1 text-xs text-foreground"
+              aria-label={`${genre} 장르 제거`}
+            >
+              {genre}
+              <X size={12} />
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <p className="text-xs text-muted">
+        Spotify 장르는 아티스트 기준 제안이라, 직접 고쳐 적어도 좋아요.
+      </p>
     </div>
   );
 }

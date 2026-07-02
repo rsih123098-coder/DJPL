@@ -16,6 +16,7 @@ export async function resolveMetadataAction(url: string): Promise<TrackMeta> {
 }
 
 const tagSchema = z.string().trim().min(1).max(32);
+const genreSchema = z.string().trim().min(1).max(64);
 
 const captureSchema = z.object({
   title: z.string().trim().min(1, "제목은 필수예요"),
@@ -27,6 +28,7 @@ const captureSchema = z.object({
   reasonSaved: z.string().trim().optional(),
   feeling: z.string().trim().optional(),
   imageMoment: z.string().trim().optional(),
+  genreNames: z.array(genreSchema).max(12).optional(),
   moodTags: z.array(tagSchema).max(12).optional(),
   momentTags: z.array(tagSchema).max(12).optional(),
   customTags: z.array(tagSchema).max(24).optional(),
@@ -76,6 +78,16 @@ function compactUnique(values: string[] | undefined, limit = 24) {
   return [...new Set(normalized)].slice(0, limit);
 }
 
+function compactGenreNames(values: string[] | undefined, limit = 12) {
+  const normalized = (values ?? [])
+    .flatMap((value) => value.split(","))
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .map((value) => value.slice(0, 64));
+
+  return [...new Set(normalized)].slice(0, limit);
+}
+
 function sourceName(platform: string | undefined) {
   if (!platform) return undefined;
 
@@ -116,6 +128,7 @@ function hasDecisionContext(
       data.feeling ||
       data.imageMoment ||
       data.energy ||
+      compactGenreNames(data.genreNames).length > 0 ||
       buckets.some((bucket) => bucket.names.length > 0),
   );
 }
@@ -209,6 +222,43 @@ async function attachTags(
   }
 }
 
+async function attachGenres(
+  tx: Prisma.TransactionClient,
+  trackId: string,
+  names: string[],
+) {
+  for (const name of names) {
+    const genre = await tx.genre.upsert({
+      where: {
+        userId_name: {
+          userId: APP_USER_ID,
+          name,
+        },
+      },
+      update: {},
+      create: { userId: APP_USER_ID, name },
+    });
+
+    await tx.trackGenre.upsert({
+      where: { trackId_genreId: { trackId, genreId: genre.id } },
+      update: {},
+      create: { trackId, genreId: genre.id },
+    });
+  }
+}
+
+async function replaceGenres(
+  tx: Prisma.TransactionClient,
+  trackId: string,
+  names: string[],
+) {
+  await tx.trackGenre.deleteMany({
+    where: { trackId },
+  });
+
+  await attachGenres(tx, trackId, names);
+}
+
 async function replaceTags(
   tx: Prisma.TransactionClient,
   trackId: string,
@@ -273,6 +323,7 @@ export async function createTrackAction(
 
   const data = parsed.data;
   const tagBuckets = getTagBuckets(data);
+  const genreNames = compactGenreNames(data.genreNames);
   const status = hasDecisionContext(data, tagBuckets) ? "enriched" : "captured";
 
   try {
@@ -303,6 +354,7 @@ export async function createTrackAction(
       });
 
       await syncMainArtist(tx, created.id, data.artistName);
+      await attachGenres(tx, created.id, genreNames);
       await attachTags(tx, created.id, tagBuckets);
       await createStreamLink(tx, created.id, data);
 
@@ -345,6 +397,7 @@ export async function updateTrackAction(
 
   const data = parsed.data;
   const tagBuckets = getTagBuckets(data);
+  const genreNames = compactGenreNames(data.genreNames);
   const status = hasDecisionContext(data, tagBuckets) ? "enriched" : "captured";
 
   try {
@@ -378,6 +431,7 @@ export async function updateTrackAction(
       });
 
       await syncMainArtist(tx, parsedId.data, data.artistName);
+      await replaceGenres(tx, parsedId.data, genreNames);
       await replaceTags(tx, parsedId.data, tagBuckets);
       await replaceStreamLink(tx, parsedId.data, data);
     });

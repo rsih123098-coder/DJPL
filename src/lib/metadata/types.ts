@@ -6,6 +6,7 @@ export type TrackMeta = {
   artist?: string;
   artworkUrl?: string;
   label?: string;
+  genreNames?: string[];
   bpm?: number;
   musicalKey?: string;
   durationSec?: number;

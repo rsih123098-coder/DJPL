@@ -36,6 +36,7 @@ type TrackDraft = {
   sourceUrl: string;
   platform: string;
   durationSec: string;
+  genreNames: string[];
   moodTags: string[];
   momentTags: string[];
   customTags: string[];
@@ -54,8 +55,20 @@ function splitCustomTags(value: string) {
     .map((tag) => tag.slice(0, 32));
 }
 
+function splitGenreNames(value: string) {
+  return value
+    .split(",")
+    .map((genre) => genre.trim())
+    .filter(Boolean)
+    .map((genre) => genre.slice(0, 64));
+}
+
 function mergeTags(current: string[], incoming: string[]) {
   return [...new Set([...current, ...incoming])].slice(0, 24);
+}
+
+function mergeGenres(current: string[], incoming: string[]) {
+  return [...new Set([...current, ...incoming])].slice(0, 12);
 }
 
 function optionalText(value: string) {
@@ -81,6 +94,7 @@ function toDraft(track: DiggingTrack): TrackDraft {
     sourceUrl: track.sourceUrl,
     platform: track.platform,
     durationSec: track.durationSec == null ? "" : String(track.durationSec),
+    genreNames: track.genreNames,
     moodTags: track.moodTags,
     momentTags: track.momentTags,
     customTags: track.customTags,
@@ -98,6 +112,7 @@ function toInput(draft: TrackDraft): CaptureInput {
     reasonSaved: optionalText(draft.reasonSaved),
     feeling: optionalText(draft.feeling),
     imageMoment: optionalText(draft.imageMoment),
+    genreNames: draft.genreNames,
     moodTags: draft.moodTags,
     momentTags: draft.momentTags,
     customTags: draft.customTags,
@@ -118,6 +133,7 @@ export function RecentTracksClient({
   const router = useRouter();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<TrackDraft | null>(null);
+  const [genreInput, setGenreInput] = useState("");
   const [customTagInput, setCustomTagInput] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -126,6 +142,7 @@ export function RecentTracksClient({
   function beginEdit(track: DiggingTrack) {
     setEditingId(track.id);
     setDraft(toDraft(track));
+    setGenreInput("");
     setCustomTagInput("");
     setMessage(null);
   }
@@ -133,6 +150,7 @@ export function RecentTracksClient({
   function cancelEdit() {
     setEditingId(null);
     setDraft(null);
+    setGenreInput("");
     setCustomTagInput("");
     setMessage(null);
   }
@@ -164,6 +182,16 @@ export function RecentTracksClient({
 
     setDraftValue("customTags", mergeTags(draft.customTags, next));
     setCustomTagInput("");
+  }
+
+  function addGenreNames() {
+    if (!draft) return;
+
+    const next = splitGenreNames(genreInput);
+    if (next.length === 0) return;
+
+    setDraftValue("genreNames", mergeGenres(draft.genreNames, next));
+    setGenreInput("");
   }
 
   function saveEdit(trackId: string) {
@@ -241,9 +269,18 @@ export function RecentTracksClient({
                   <EditTrackForm
                     draft={draft}
                     isBusy={isBusy}
+                    genreInput={genreInput}
                     customTagInput={customTagInput}
+                    onGenreInput={setGenreInput}
                     onCustomTagInput={setCustomTagInput}
                     onChange={setDraftValue}
+                    onAddGenreNames={addGenreNames}
+                    onRemoveGenre={(genre) =>
+                      setDraftValue(
+                        "genreNames",
+                        draft.genreNames.filter((item) => item !== genre),
+                      )
+                    }
                     onToggleTag={toggleDraftTag}
                     onAddCustomTags={addCustomTags}
                     onRemoveCustomTag={(tag) =>
@@ -335,8 +372,12 @@ function EditTrackForm({
   draft,
   isBusy,
   customTagInput,
+  genreInput,
   onCustomTagInput,
+  onGenreInput,
   onChange,
+  onAddGenreNames,
+  onRemoveGenre,
   onToggleTag,
   onAddCustomTags,
   onRemoveCustomTag,
@@ -346,8 +387,12 @@ function EditTrackForm({
   draft: TrackDraft;
   isBusy: boolean;
   customTagInput: string;
+  genreInput: string;
   onCustomTagInput: (value: string) => void;
+  onGenreInput: (value: string) => void;
   onChange: <K extends keyof TrackDraft>(key: K, value: TrackDraft[K]) => void;
+  onAddGenreNames: () => void;
+  onRemoveGenre: (genre: string) => void;
   onToggleTag: (key: "moodTags" | "momentTags", tag: string) => void;
   onAddCustomTags: () => void;
   onRemoveCustomTag: (tag: string) => void;
@@ -455,6 +500,13 @@ function EditTrackForm({
       </div>
 
       <div className="grid gap-4 border-t border-border pt-4">
+        <GenreEditor
+          selected={draft.genreNames}
+          inputValue={genreInput}
+          onInputChange={onGenreInput}
+          onAdd={onAddGenreNames}
+          onRemove={onRemoveGenre}
+        />
         <TagPicker
           label="Mood"
           options={MOOD_TAGS}
@@ -586,6 +638,66 @@ function TagPicker({
   );
 }
 
+function GenreEditor({
+  selected,
+  inputValue,
+  onInputChange,
+  onAdd,
+  onRemove,
+}: {
+  selected: string[];
+  inputValue: string;
+  onInputChange: (value: string) => void;
+  onAdd: () => void;
+  onRemove: (genre: string) => void;
+}) {
+  return (
+    <div className="grid gap-2">
+      <div className="text-[11px] font-medium uppercase tracking-wide text-muted">
+        Genre
+      </div>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <input
+          value={inputValue}
+          onChange={(event) => onInputChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              onAdd();
+            }
+          }}
+          className="input"
+          placeholder="house, uk garage, amapiano"
+        />
+        <button
+          type="button"
+          onClick={onAdd}
+          className="flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-2 px-3 py-2 text-xs font-medium transition hover:bg-border"
+        >
+          <Plus size={14} />
+          추가
+        </button>
+      </div>
+      {selected.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {selected.map((genre) => (
+            <button
+              key={genre}
+              type="button"
+              onClick={() => onRemove(genre)}
+              className="inline-flex items-center gap-1 rounded-full border border-success/35 bg-success/10 px-2.5 py-1 text-xs text-foreground"
+              aria-label={`${genre} 장르 제거`}
+            >
+              {genre}
+              <X size={12} />
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function CustomTagEditor({
   selected,
   inputValue,
@@ -648,6 +760,7 @@ function CustomTagEditor({
 
 function TagPills({ track }: { track: DiggingTrack }) {
   const tags = [
+    ...track.genreNames.map((tag) => ({ key: `genre-${tag}`, label: tag })),
     ...track.moodTags.map((tag) => ({ key: `mood-${tag}`, label: tag })),
     ...track.momentTags.map((tag) => ({ key: `moment-${tag}`, label: tag })),
     ...track.customTags.map((tag) => ({ key: `custom-${tag}`, label: `#${tag}` })),
