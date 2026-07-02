@@ -45,6 +45,8 @@ Create a Spotify Developer app, then set `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT
 
 For production, use Supabase Postgres as the database and Vercel as the Next.js host.
 
+Detailed deployment steps are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
 Set these environment variables in Vercel:
 
 ```bash
