@@ -1,0 +1,21 @@
+export type DiggingTrack = {
+  id: string;
+  title: string;
+  artistName: string;
+  labelName: string;
+  bpm: string;
+  musicalKey: string;
+  energy: number | null;
+  reasonSaved: string;
+  feeling: string;
+  imageMoment: string;
+  coverArtUrl: string;
+  sourceUrl: string;
+  platform: string;
+  durationSec: number | null;
+  status: "captured" | "enriched";
+  createdAt: string;
+  moodTags: string[];
+  momentTags: string[];
+  customTags: string[];
+};

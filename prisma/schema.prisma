@@ -1,0 +1,335 @@
+// AI DJ Second Brain — Prisma schema
+// 설계 문서 docs/DESIGN.md §3.2 기준
+// "음악을 정리하는 게 아니라 음악적 결정을 정리한다"
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  // 연결 URL은 prisma.config.ts. pgvector 없이 임베딩은 Float[]로 저장하고
+  // 코사인 유사도를 직접 계산(개인 규모에 충분). 나중에 pgvector로 교체 가능.
+}
+
+// 개인용(1인): 모든 행에 고정 user_id. 나중에 멀티유저로 확장 시 이 컬럼 활용.
+// 고정값: 00000000-0000-0000-0000-000000000001
+
+// ─────────────────────────────── Enums ───────────────────────────────
+
+enum TrackStatus {
+  captured // 빠른 캡처만 됨 (리플렉션 대기)
+  enriched // 리플렉션/DNA 채워짐
+}
+
+enum ArtistRole {
+  main
+  remixer
+  feat
+}
+
+enum TagCategory {
+  mood // Melancholy, Hope, Dark, Happy, Warm, Cold, Dream...
+  moment // Sunset, Rain, Peak, Warmup, Afterhours, Closing, Festival, Club...
+  context
+  custom
+}
+
+enum LinkPlatform {
+  soundcloud
+  spotify
+  beatport
+  bandcamp
+  apple_music
+  youtube
+  other
+}
+
+enum LinkKind {
+  stream
+  purchase
+}
+
+enum MediaKind {
+  voice_memo
+  image
+  video
+}
+
+enum EventType {
+  saved
+  played_well
+  played_failed
+  learned
+  rediscovered
+}
+
+enum DiscoveryMethod {
+  playlist
+  blog
+  friend
+  radio
+  live
+  algorithm
+  store
+  other
+}
+
+enum CollectionType {
+  manual
+  smart
+}
+
+// ─────────────────────────────── Core: Track ───────────────────────────────
+
+model Track {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @default("00000000-0000-0000-0000-000000000001") @map("user_id") @db.Uuid
+
+  title        String
+  labelId      String?   @map("label_id") @db.Uuid
+  label        Label?    @relation(fields: [labelId], references: [id])
+  releaseDate  DateTime? @map("release_date") @db.Date
+  durationSec  Int?      @map("duration_sec")
+  coverArtUrl  String?   @map("cover_art_url")
+
+  // 오디오 특성
+  bpm            Decimal? @db.Decimal(5, 1)
+  musicalKey     String?  @map("musical_key") // Camelot "8A"
+  energy         Int?     @db.SmallInt // 1~10
+  danceability   Int?     @db.SmallInt // 1~10
+  groove         Int?     @db.SmallInt // 1~10
+  personalRating Int?     @map("personal_rating") @db.SmallInt // 1~5
+
+  // Music DNA (7축, -100~100) — 검색 위해 컬럼으로
+  dnaWarmCold           Int? @map("dna_warm_cold") @db.SmallInt
+  dnaOrganicMechanical  Int? @map("dna_organic_mechanical") @db.SmallInt
+  dnaEmotionalTechnical Int? @map("dna_emotional_technical") @db.SmallInt
+  dnaBrightDark         Int? @map("dna_bright_dark") @db.SmallInt
+  dnaRelaxedAggressive  Int? @map("dna_relaxed_aggressive") @db.SmallInt
+  dnaMinimalFull        Int? @map("dna_minimal_full") @db.SmallInt
+  dnaDreamyEnergetic    Int? @map("dna_dreamy_energetic") @db.SmallInt
+
+  // 리플렉션 (핵심! 임베딩 소스)
+  reasonSaved  String? @map("reason_saved") // 왜 저장했나
+  feeling      String? // 어떤 감정
+  imageMoment  String? @map("image_moment") // 어떤 이미지/순간
+  privateNotes String? @map("private_notes")
+
+  // 디깅 메타
+  discoverySourceId String?          @map("discovery_source_id") @db.Uuid
+  discoverySource   DiscoverySource? @relation(fields: [discoverySourceId], references: [id])
+  discoveryMethod   DiscoveryMethod? @map("discovery_method")
+  discoveryDate     DateTime?        @map("discovery_date") @db.Date
+
+  downloaded Boolean     @default(false)
+  purchased  Boolean     @default(false)
+  favorite   Boolean     @default(false)
+  status     TrackStatus @default(captured)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // 관계
+  artists     TrackArtist[]
+  genres      TrackGenre[]
+  tags        TrackTag[]
+  links       TrackLink[]
+  media       TrackMedia[]
+  events      TrackEvent[]
+  collections CollectionTrack[]
+  embedding   TrackEmbedding?
+
+  @@index([userId])
+  @@index([status])
+  @@index([favorite])
+  @@index([bpm])
+  @@index([energy])
+  @@map("track")
+}
+
+// ─────────────────────────────── Artist / Label / Genre ───────────────────────────────
+
+model Artist {
+  id      String        @id @default(uuid()) @db.Uuid
+  userId  String        @default("00000000-0000-0000-0000-000000000001") @map("user_id") @db.Uuid
+  name    String
+  aliases String[]      @default([])
+  notes   String?
+  tracks  TrackArtist[]
+
+  @@unique([userId, name])
+  @@map("artist")
+}
+
+model TrackArtist {
+  trackId  String     @map("track_id") @db.Uuid
+  artistId String     @map("artist_id") @db.Uuid
+  role     ArtistRole @default(main)
+  track    Track      @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  artist   Artist     @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@id([trackId, artistId, role])
+  @@map("track_artist")
+}
+
+model Label {
+  id     String  @id @default(uuid()) @db.Uuid
+  userId String  @default("00000000-0000-0000-0000-000000000001") @map("user_id") @db.Uuid
+  name   String
+  notes  String?
+  tracks Track[]
+
+  @@unique([userId, name])
+  @@map("label")
+}
+
+model Genre {
+  id       String       @id @default(uuid()) @db.Uuid
+  userId   String       @default("00000000-0000-0000-0000-000000000001") @map("user_id") @db.Uuid
+  name     String
+  parentId String?      @map("parent_id") @db.Uuid
+  parent   Genre?       @relation("GenreHierarchy", fields: [parentId], references: [id])
+  children Genre[]      @relation("GenreHierarchy")
+  tracks   TrackGenre[]
+
+  @@unique([userId, name])
+  @@map("genre")
+}
+
+model TrackGenre {
+  trackId String @map("track_id") @db.Uuid
+  genreId String @map("genre_id") @db.Uuid
+  track   Track  @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  genre   Genre  @relation(fields: [genreId], references: [id], onDelete: Cascade)
+
+  @@id([trackId, genreId])
+  @@map("track_genre")
+}
+
+// ─────────────────────────────── Tags (mood/moment 통합) ───────────────────────────────
+
+model Tag {
+  id       String      @id @default(uuid()) @db.Uuid
+  userId   String      @default("00000000-0000-0000-0000-000000000001") @map("user_id") @db.Uuid
+  name     String
+  category TagCategory
+  tracks   TrackTag[]
+
+  @@unique([userId, category, name])
+  @@map("tag")
+}
+
+model TrackTag {
+  trackId String @map("track_id") @db.Uuid
+  tagId   String @map("tag_id") @db.Uuid
+  track   Track  @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  tag     Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([trackId, tagId])
+  @@map("track_tag")
+}
+
+// ─────────────────────────────── Links / Media / Events ───────────────────────────────
+
+model TrackLink {
+  id       String       @id @default(uuid()) @db.Uuid
+  trackId  String       @map("track_id") @db.Uuid
+  track    Track        @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  platform LinkPlatform
+  url      String
+  kind     LinkKind     @default(stream)
+
+  @@index([trackId])
+  @@map("track_link")
+}
+
+model TrackMedia {
+  id        String    @id @default(uuid()) @db.Uuid
+  trackId   String    @map("track_id") @db.Uuid
+  track     Track     @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  kind      MediaKind
+  url       String // 로컬 상대경로 ./storage/uploads/{trackId}/...
+  caption   String?
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([trackId])
+  @@map("track_media")
+}
+
+// Music Journey 타임라인의 원천: 언제 잘 됐고 언제 실패했나
+model TrackEvent {
+  id         String    @id @default(uuid()) @db.Uuid
+  trackId    String    @map("track_id") @db.Uuid
+  track      Track     @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  type       EventType
+  occurredAt DateTime  @default(now()) @map("occurred_at")
+  note       String?
+
+  @@index([trackId])
+  @@map("track_event")
+}
+
+model DiscoverySource {
+  id     String  @id @default(uuid()) @db.Uuid
+  userId String  @default("00000000-0000-0000-0000-000000000001") @map("user_id") @db.Uuid
+  name   String
+  tracks Track[]
+
+  @@unique([userId, name])
+  @@map("discovery_source")
+}
+
+// ─────────────────────────────── Collections (smart/manual) ───────────────────────────────
+
+model Collection {
+  id        String            @id @default(uuid()) @db.Uuid
+  userId    String            @default("00000000-0000-0000-0000-000000000001") @map("user_id") @db.Uuid
+  name      String
+  icon      String?
+  type      CollectionType    @default(manual)
+  rules     Json? // 스마트 폴더 규칙 DSL
+  sortOrder Int               @default(0) @map("sort_order")
+  tracks    CollectionTrack[]
+
+  @@unique([userId, name])
+  @@map("collection")
+}
+
+model CollectionTrack {
+  collectionId String     @map("collection_id") @db.Uuid
+  trackId      String     @map("track_id") @db.Uuid
+  position     Int        @default(0)
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  track        Track      @relation(fields: [trackId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, trackId])
+  @@map("collection_track")
+}
+
+// ─────────────────────────────── AI 레이어 ───────────────────────────────
+
+model TrackEmbedding {
+  trackId    String   @id @map("track_id") @db.Uuid
+  track      Track    @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  // 임베딩 벡터 (text-embedding-3-small, 1536차원). pgvector 없이 double precision[].
+  embedding  Float[]
+  sourceText String?  @map("source_text")
+  model      String?
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@map("track_embedding")
+}
+
+model TasteReport {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @default("00000000-0000-0000-0000-000000000001") @map("user_id") @db.Uuid
+  periodStart DateTime @map("period_start") @db.Date
+  periodEnd   DateTime @map("period_end") @db.Date
+  content     Json
+  generatedAt DateTime @default(now()) @map("generated_at")
+
+  @@index([userId])
+  @@map("taste_report")
+}

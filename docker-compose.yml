@@ -1,0 +1,21 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: djpy-pg
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: djpy
+      POSTGRES_PASSWORD: djpy
+      POSTGRES_DB: djpy
+    ports:
+      - "5432:5432"
+    volumes:
+      - djpy-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U djpy -d djpy"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  djpy-pgdata:
