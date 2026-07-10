@@ -57,6 +57,11 @@ const PLATFORMS = [
   "youtube",
 ] as const;
 
+const TRANSACTION_OPTIONS = {
+  maxWait: 10_000,
+  timeout: 20_000,
+} as const;
+
 type TagCategoryName = "mood" | "moment" | "custom";
 
 type TagBucket = {
@@ -367,13 +372,15 @@ export async function createTrackAction(
       });
 
       return created;
-    });
+    }, TRANSACTION_OPTIONS);
 
     revalidatePath("/digging");
     revalidatePath("/dashboard");
+    revalidatePath("/library");
 
     return { ok: true, trackId: track.id };
-  } catch {
+  } catch (error) {
+    console.error("createTrackAction failed", error);
     return { ok: false, error: "저장 중 오류가 발생했어요" };
   }
 }
@@ -434,13 +441,16 @@ export async function updateTrackAction(
       await replaceGenres(tx, parsedId.data, genreNames);
       await replaceTags(tx, parsedId.data, tagBuckets);
       await replaceStreamLink(tx, parsedId.data, data);
-    });
+    }, TRANSACTION_OPTIONS);
 
     revalidatePath("/digging");
     revalidatePath("/dashboard");
+    revalidatePath("/library");
 
     return { ok: true };
   } catch (error) {
+    console.error("updateTrackAction failed", error);
+
     if (error instanceof Error && error.message === "track_not_found") {
       return { ok: false, error: "수정할 곡을 찾지 못했어요" };
     }
@@ -468,9 +478,11 @@ export async function deleteTrackAction(
 
     revalidatePath("/digging");
     revalidatePath("/dashboard");
+    revalidatePath("/library");
 
     return { ok: true };
-  } catch {
+  } catch (error) {
+    console.error("deleteTrackAction failed", error);
     return { ok: false, error: "삭제 중 오류가 발생했어요" };
   }
 }
