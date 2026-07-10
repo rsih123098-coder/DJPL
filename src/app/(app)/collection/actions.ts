@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { refresh, revalidatePath } from "next/cache";
 import { z } from "zod";
 import { APP_USER_ID } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
@@ -12,6 +12,7 @@ const folderIconSchema = z.string().trim().max(8).optional();
 function refreshCollectionViews() {
   revalidatePath("/collection");
   revalidatePath("/dashboard");
+  refresh();
 }
 
 export async function createFolderAction(
@@ -171,13 +172,31 @@ export async function deleteFolderAction(
   }
 
   try {
-    await prisma.collection.deleteMany({
+    const collection = await prisma.collection.findFirst({
       where: {
         id: parsed.data,
         userId: APP_USER_ID,
         type: "manual",
       },
+      select: { id: true },
     });
+
+    if (!collection) {
+      return;
+    }
+
+    await prisma.$transaction([
+      prisma.collectionTrack.deleteMany({
+        where: { collectionId: collection.id },
+      }),
+      prisma.collection.deleteMany({
+        where: {
+          id: collection.id,
+          userId: APP_USER_ID,
+          type: "manual",
+        },
+      }),
+    ]);
 
     refreshCollectionViews();
   } catch (error) {
